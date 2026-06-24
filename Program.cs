@@ -29,8 +29,7 @@ internal class Program
                     Console.ReadLine();
                     break;
                 case "4": // My playlists
-                    Console.WriteLine("My playlists feature coming soon...");
-                    Console.ReadLine();
+                    HandlePlaylistsMenu();
                     break;
                 case "5": // Friends
                     Console.WriteLine("Friends feature coming soon...");
@@ -47,7 +46,7 @@ internal class Program
         }
     }
 
-
+    
     private static void HandleSongsMenu()
     {
         Console.Clear();
@@ -101,6 +100,39 @@ internal class Program
                 Console.WriteLine("Unknown command. Try typing 'page 2' or 'exit'.");
                 Console.Clear();
             }
+        }
+    }
+
+    private static void HandlePlaylistsMenu()
+    {
+        Person user = new Person("Main User");
+
+        while (true)
+        {
+            Console.Clear();
+            Console.WriteLine("MY PLAYLISTS\n");
+
+            int num = 1;
+            foreach (Playlist playlist in user.Playlists)
+            {
+                Console.WriteLine($"[{num}] {playlist}");
+                num++;
+            }
+
+            Console.WriteLine("\n[N] New Playlist");
+            Console.WriteLine("[0] Back");
+            Console.Write("\nChoice: ");
+
+            string input = Console.ReadLine()?.ToLower() ?? "0";
+
+            if (input == "n")
+            {
+                Console.Write("Playlist name: ");
+                user.CreatePlaylist(Console.ReadLine() ?? "My Playlist");
+                Console.ReadLine();
+            }
+            else if (input == "0")
+                break;
         }
     }
 

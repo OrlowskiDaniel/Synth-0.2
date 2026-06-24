@@ -14,6 +14,8 @@ namespace Synth
 
         private List<Song> AllSongs { get; set; }
         private const int SongsPerPage = 6;
+
+        //Creates a property named CurrentlyPlaying of type IPlayable, meaning it can store any object that implements the IPlayable interface.
         public IPlayable CurrentlyPlaying { get; private set; }
         private readonly WindowsMediaPlayer _player;
 
