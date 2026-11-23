@@ -1,14 +1,12 @@
 ﻿using System;
-using WMPLib;
 
 namespace Synth
 {
     // MusicPlayer is responsible for ALL audio playback.
-    // it wraps WMPLib so the rest of the app never has to touch it directly.
     // Client just calls MusicPlayer.Play(song), .Pause(), .Next()
     internal class MusicPlayer
     {
-        private readonly WindowsMediaPlayer _wmp;
+        private readonly dynamic _wmp;
 
         // song that is currently loaded
         public Song CurrentSong { get; private set; }
@@ -18,7 +16,12 @@ namespace Synth
 
         public MusicPlayer()
         {
-            _wmp = new WindowsMediaPlayer();
+            Type? playerType = Type.GetTypeFromProgID("WMPlayer.OCX");
+            if (playerType == null)
+                throw new InvalidOperationException("Windows Media Player COM component is not registered.");
+
+            _wmp = Activator.CreateInstance(playerType)
+                ?? throw new InvalidOperationException("Windows Media Player COM component could not be activated.");
         }
 
         // load a new song and start playing it immediately

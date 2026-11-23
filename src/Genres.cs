@@ -9,6 +9,7 @@
         EDM,
         Soul,
         Jazz,
-        Classical
+        Classical,
+        Unknown
     }
 }

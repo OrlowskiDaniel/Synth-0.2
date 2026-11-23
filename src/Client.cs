@@ -13,8 +13,9 @@ namespace Synth
         private List<Album> AllAlbums { get; set; }
         private List<User> AllUsers { get; set; }
 
-        // user who is currently logged in must be a SuperUser to use playlists/friends
         public SuperUser ActiveUser { get; private set; }
+        public IReadOnlyList<Song> Songs => AllSongs;
+        public IReadOnlyList<Playlist> Playlists => ActiveUser.ShowPlaylists();
 
         // song that is selected / currently loaded into the player
         public IPlayable CurrentlyPlaying { get; set; }
@@ -27,7 +28,7 @@ namespace Synth
         // dedicated audio player keeps WMPLib out of Client
         private readonly MusicPlayer _musicPlayer;
 
-        private const int ItemsPerPage = 6;
+        private const int ItemsPerPage = 18;
 
         // Client receives its data via constructor
         public Client(List<User> users, List<Album> albums, List<Song> songs)
@@ -35,6 +36,8 @@ namespace Synth
             AllUsers = users;
             AllAlbums = albums;
             AllSongs = songs;
+            ActiveUser = users.Find(user => user is SuperUser) as SuperUser
+                ?? throw new InvalidOperationException("A playlist owner is required.");
             _musicPlayer = new MusicPlayer();
         }
 
