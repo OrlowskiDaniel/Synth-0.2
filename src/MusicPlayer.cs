@@ -56,6 +56,13 @@ namespace Synth
             IsPaused = false;
         }
 
+        // current playback position in seconds
+        public double GetPosition()
+        {
+            if (CurrentSong == null) return 0;
+            return _wmp.controls.currentPosition;
+        }
+
         // returns a formatted string like "00:01:23 / 00:03:45"
         public string GetTimeDisplay()
         {

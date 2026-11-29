@@ -246,6 +246,9 @@ namespace Synth
         // returns "00:01:23 / 00:03:45"
         public string GetCurrentSongTime() => _musicPlayer.GetTimeDisplay();
 
+        // current position in seconds (used by the progress bar)
+        public double GetCurrentSongPosition() => _musicPlayer.GetPosition();
+
         // lets the now-playing screen know the current song details
         public Song GetCurrentSong() => _musicPlayer.CurrentSong;
 

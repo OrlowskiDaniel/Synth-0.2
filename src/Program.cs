@@ -259,59 +259,8 @@ internal class Program
     // NOW PLAYING SCREEN
     // ----------------------------
 
-    private static void HandleNowPlayingScreen()
-    {
-        while (true)
-        {
-            Console.Clear();
-
-            var song = client.GetCurrentSong();
-            if (song == null) return;
-
-            string status = client.IsPaused ? "[PAUSED]" : "[PLAYING]";
-
-            Console.WriteLine("── Now Playing ──────────────────────────────");
-            Console.WriteLine($"  Title  : {song.Title}");
-            Console.WriteLine($"  Artist : {string.Join(", ", song.Artists)}");
-            Console.WriteLine($"  Genre  : {song.SongGenre}");
-            Console.WriteLine($"  Status : {status}");
-            Console.WriteLine($"  Time   : {client.GetCurrentSongTime()}");
-            Console.WriteLine("─────────────────────────────────────────────");
-            Console.WriteLine("\n[P] Pause    [R] Resume    [S] Stop    [N] Next    [Esc] Back");
-            Console.Write("-> ");
-
-            // wait 5 seconds before refreshing the time display
-            int waited = 0;
-            while (!Console.KeyAvailable && waited < 100)
-            {
-                Thread.Sleep(50);
-                waited++;
-            }
-
-            if (!Console.KeyAvailable) continue; // redraw (time update)
-
-            ConsoleKeyInfo key = Console.ReadKey(intercept: true);
-
-            switch (char.ToLowerInvariant(key.KeyChar))
-            {
-                case 'p':
-                    client.Pause();
-                    break;
-                case 'r':
-                    client.Resume();
-                    break;
-                case 's':
-                    client.Stop();
-                    break;
-                case 'n':
-                    client.NextSong();
-                    break;
-            }
-
-            if (key.Key == ConsoleKey.Escape)
-                return;
-        }
-    }
+    // animated screen lives in NowPlayingScreen.cs (falls back to plain text if needed)
+    private static void HandleNowPlayingScreen() => NowPlayingScreen.Show(client);
 
     // ----------------------------
     // PLAYLIST MENU
