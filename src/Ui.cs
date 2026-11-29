@@ -116,8 +116,8 @@ namespace Synth
             return new string(' ', left) + t + new string(' ', width - t.Length - left);
         }
 
-        public static string FormatTime(double seconds) =>
-            TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"mm\:ss");
+        public static string FormatTime(double seconds) => TimeFormat.Format(seconds);
+        public static string FormatTime(double seconds, double reference) => TimeFormat.Format(seconds, reference);
 
         private static string MoveTo(int row, int col) => $"{Esc}{row};{col}H";
 
@@ -285,7 +285,7 @@ namespace Synth
             string icon = Player.Playing ? "►" : Player.IsPaused ? "‖" : "■";
             var iconColor = Player.Playing ? Good : Player.IsPaused ? Warn : Bad;
             int barLength = Math.Clamp(cw / 5, 6, 24);
-            string times = $" {FormatTime(position)} ";
+            string times = $" {FormatTime(position, duration)} ";
             string total = $" {FormatTime(duration)}";
             int rightWidth = 2 + times.Length + barLength + total.Length;
 

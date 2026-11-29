@@ -163,7 +163,7 @@ namespace Synth
 
             // ---- spectrum ----
             // fills the rows left over by the other parts; hidden if the window is too short
-            int spectrumHeight = Math.Min(14, height - 11 - hintLines.Count);
+            int spectrumHeight = Math.Min(14, height - 12 - hintLines.Count);
             if (_mode == VisualMode.Off || spectrumHeight < 2)
             {
                 for (int i = 0; i < spectrumHeight + 1; i++)
@@ -191,7 +191,7 @@ namespace Synth
             double pulse = client.Playing ? 0.65 + 0.35 * Math.Sin(time * 6) : 0.6;
             var statusColor = client.Playing ? (80, 230, 120) : client.IsPaused ? (240, 200, 60) : (230, 80, 80);
 
-            string left = $"{icon} {status,-7}  {FormatTime(position)} ";
+            string left = $"{icon} {status,-7}  {FormatTime(position, duration)} ";
             string right = $" {FormatTime(duration)}";
             int barLength = Math.Max(5, contentWidth - left.Length - right.Length);
 
@@ -202,6 +202,8 @@ namespace Synth
             AppendProgressBar(sb, progress, barLength, time, unicode);
             sb.Append(Fg(150, 150, 170)).Append(right);
             EndLine(sb);
+
+            AppendUpNext(sb, pad, client, contentWidth);
 
             var notice = Ui.TakeNotice();
             AppendLine(sb, pad, notice == null ? "" :
@@ -215,6 +217,29 @@ namespace Synth
             }
             sb.Append($"{Esc}0m{Esc}K"); // no newline on the last line, so the window never scrolls
             sb.Append($"{Esc}J{Esc}H");  // erase anything below, park cursor top-left
+        }
+
+        // "Up next  ► Title · Artist            Road trip · 3/12"
+        private static void AppendUpNext(StringBuilder sb, string pad, Client client, int width)
+        {
+            Song? next = client.PeekNextSong();
+            var (position, count) = client.GetQueuePosition();
+            string queueInfo = position > 0 ? $"{client.QueueName} · {position}/{count}" : client.QueueName;
+            queueInfo = Truncate(queueInfo, width / 3);
+
+            const string label = "Up next  ";
+            int textWidth = Math.Max(0, width - label.Length - 2 - queueInfo.Length - 2);
+            string nextText = next == null
+                ? Truncate("End of the list", textWidth)
+                : Truncate($"{next.Title} · {string.Join(", ", next.Artists)}", textWidth);
+            int gap = Math.Max(2, width - label.Length - 2 - nextText.Length - queueInfo.Length);
+
+            sb.Append(pad).Append(Fg(Ui.Muted)).Append(label)
+              .Append(Fg(next == null ? Ui.Faint : Ui.Accent)).Append(next == null ? "■ " : "► ")
+              .Append(Fg(next == null ? Ui.Faint : Ui.Text)).Append(nextText)
+              .Append(new string(' ', gap))
+              .Append(Fg(Ui.Faint)).Append(queueInfo);
+            EndLine(sb);
         }
 
         private static void AppendSpectrum(StringBuilder sb, string indent, Spectrum spectrum, int rows,
@@ -321,6 +346,7 @@ namespace Synth
         private static string Truncate(string text, int max) => Ui.Truncate(text, max);
 
         private static string FormatTime(double seconds) => Ui.FormatTime(seconds);
+        private static string FormatTime(double seconds, double reference) => Ui.FormatTime(seconds, reference);
 
         // ----------------------------
         // PLAIN FALLBACK SCREEN
@@ -344,6 +370,9 @@ namespace Synth
                 Console.WriteLine($"  Genre  : {song.SongGenre}");
                 Console.WriteLine($"  Status : [{StatusText(client)}]");
                 Console.WriteLine($"  Time   : {client.GetCurrentSongTime()}");
+                Song? next = client.PeekNextSong();
+                Console.WriteLine($"  Next   : {(next == null ? "(end of the list)" : $"{next.Title} - {string.Join(", ", next.Artists)}")}");
+                Console.WriteLine($"  Queue  : {client.QueueName} ({client.GetQueuePosition().Position}/{client.GetQueuePosition().Count})");
                 Console.WriteLine($"  [{new string('#', filled)}{new string('-', 30 - filled)}]");
                 Console.WriteLine("---------------------------------------------");
                 Console.WriteLine("\n[P] Pause  [R] Resume  [Space] Toggle  [S] Stop  [N] Next  [Esc] Back");

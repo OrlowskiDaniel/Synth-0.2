@@ -219,7 +219,7 @@ internal class Program
             song => new[] { song.Title, string.Join(", ", song.Artists), FormatDuration(song.Duration) },
             song =>
             {
-                PlayAndShow(song);
+                PlayAndShow(song, "All songs", () => client.Songs);
                 return false;
             },
             selectLabel: "Play",
@@ -232,10 +232,10 @@ internal class Program
             emptyMessage: "No songs in the library.");
     }
 
-    private static void PlayAndShow(Song song)
+    // plays the song as part of a list, so "Next" continues in that list
+    private static void PlayAndShow(Song song, string queueName, Func<IReadOnlyList<Song>> queue)
     {
-        client.CurrentlyPlaying = song;
-        client.Play();
+        client.PlayFrom(queueName, queue, song);
         NowPlayingScreen.Show(client);
     }
 
@@ -243,8 +243,7 @@ internal class Program
         string.IsNullOrEmpty(query) ||
         $"{song.Title} {string.Join(" ", song.Artists)}".Contains(query, StringComparison.OrdinalIgnoreCase);
 
-    private static string FormatDuration(double seconds) =>
-        TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"mm\:ss");
+    private static string FormatDuration(double seconds) => TimeFormat.Format(seconds);
 
     private static string SongCount(Playlist playlist)
     {
@@ -352,7 +351,7 @@ internal class Program
             song => new[] { song.Title, string.Join(", ", song.Artists), FormatDuration(song.Duration) },
             song =>
             {
-                PlayAndShow(song);
+                PlayAndShow(song, playlist.Title, () => playlist.ShowPlayables().OfType<Song>().ToList());
                 return false;
             },
             selectLabel: "Play",

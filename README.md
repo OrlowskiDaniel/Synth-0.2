@@ -32,6 +32,12 @@ highlighted playlist. In a playlist, `Enter` plays a song, `I` adds a song, and
 play/pause, `P` to pause, `R` to resume, `S` to stop, `N` for next, `V` to
 switch the visualizer (smooth / blocks / off), and `Esc` to return.
 
+`N` plays the next song of the list the current song was started from: in a
+playlist it continues in that playlist, from All songs it continues there. The
+now-playing screen shows which song is **up next** and the position in the
+list (e.g. `Road trip · 3/12`). Times longer than an hour are shown with hours
+(`1:15:30`).
+
 ## Visual effects
 
 On Windows 10/11 (cmd or Windows Terminal) Synth turns on ANSI escape-code
