@@ -43,7 +43,12 @@ namespace Synth
                     else client.Resume();
                     break;
                 case 's': client.Stop(); break;
-                case 'n': client.NextSong(); break;
+                case 'n':
+                    Song? before = client.GetCurrentSong();
+                    client.NextSong();
+                    if (client.GetCurrentSong() == before)
+                        Ui.Notify("This is the last song.", error: true);
+                    break;
             }
             return true;
         }
@@ -64,8 +69,7 @@ namespace Synth
             double lastTime = 0;
             int lastWidth = -1, lastHeight = -1;
 
-            // alternate screen buffer + hidden cursor; restored in finally
-            Console.Write($"{Esc}?1049h{Esc}?25l{Esc}2J");
+            Console.Write($"{Esc}?25l{Esc}2J");
             try
             {
                 while (true)
@@ -106,7 +110,8 @@ namespace Synth
             }
             finally
             {
-                Console.Write($"{Esc}0m{Esc}?25h{Esc}?1049l");
+                // wipe so the menu we return to is drawn on a clean screen
+                Console.Write($"{Esc}0m{Esc}2J{Esc}H");
             }
         }
 
@@ -128,11 +133,22 @@ namespace Synth
             string pad = new string(' ', (width - contentWidth) / 2);
             bool active = client.Playing && !client.IsPaused;
 
+            string modeName = _mode switch { VisualMode.Smooth => "smooth", VisualMode.Blocks => "blocks", _ => "off" };
+            var hintLines = Ui.LayoutHints(contentWidth, new[]
+            {
+                ("Space", "Play/Pause"), ("S", "Stop"), ("N", "Next"), ("V", $"Visuals:{modeName}"), ("Esc", "Back"),
+            });
+
             // ---- header ----
             AppendLine(sb, pad, "");
-            string headerText = " SYNTH · now playing ";
-            sb.Append(pad).Append(Fg(80, 220, 255)).Append("♪").Append($"{Esc}1m").Append(headerText).Append($"{Esc}0m")
-              .Append(Fg(70, 70, 90)).Append(new string('─', Math.Max(0, contentWidth - headerText.Length - 1)));
+            string logo = "♫ SYNTH";
+            string headerText = " » Now playing ";
+            sb.Append(pad).Append(Ui.Bold);
+            Ui.AppendGradient(sb, logo);
+            sb.Append(Ui.NoBold).Append(Fg(Ui.Faint)).Append(" » ").Append(Fg(Ui.Text)).Append(Ui.Bold).Append("Now playing ").Append(Ui.NoBold);
+            int ruleLength = Math.Max(0, contentWidth - logo.Length - headerText.Length);
+            for (int i = 0; i < ruleLength; i++)
+                sb.Append(Fg(Ui.Gradient(i / (double)Math.Max(1, ruleLength)))).Append('─');
             EndLine(sb);
             AppendLine(sb, pad, "");
 
@@ -146,8 +162,9 @@ namespace Synth
             AppendLine(sb, pad, "");
 
             // ---- spectrum ----
-            int spectrumHeight = Math.Clamp(height - 12, 3, 14);
-            if (_mode == VisualMode.Off)
+            // fills the rows left over by the other parts; hidden if the window is too short
+            int spectrumHeight = Math.Min(14, height - 11 - hintLines.Count);
+            if (_mode == VisualMode.Off || spectrumHeight < 2)
             {
                 for (int i = 0; i < spectrumHeight + 1; i++)
                     AppendLine(sb, pad, "");
@@ -185,18 +202,19 @@ namespace Synth
             AppendProgressBar(sb, progress, barLength, time, unicode);
             sb.Append(Fg(150, 150, 170)).Append(right);
             EndLine(sb);
-            AppendLine(sb, pad, "");
 
-            // ---- key hints ----
-            string modeName = _mode switch { VisualMode.Smooth => "smooth", VisualMode.Blocks => "blocks", _ => "off" };
-            sb.Append(pad);
-            AppendHint(sb, "Space", "Play/Pause");
-            AppendHint(sb, "S", "Stop");
-            AppendHint(sb, "N", "Next");
-            AppendHint(sb, "V", $"Visuals:{modeName}");
-            AppendHint(sb, "Esc", "Back");
+            var notice = Ui.TakeNotice();
+            AppendLine(sb, pad, notice == null ? "" :
+                Fg(notice.Value.IsError ? Ui.Bad : Ui.Good) + Truncate("• " + notice.Value.Text, contentWidth));
+
+            // ---- key hints (wrapped over several lines in narrow windows) ----
+            for (int i = 0; i < hintLines.Count; i++)
+            {
+                sb.Append(pad).Append(hintLines[i]);
+                if (i < hintLines.Count - 1) EndLine(sb);
+            }
             sb.Append($"{Esc}0m{Esc}K"); // no newline on the last line, so the window never scrolls
-            sb.Append($"{Esc}J");        // erase anything below (e.g. leftover messages)
+            sb.Append($"{Esc}J{Esc}H");  // erase anything below, park cursor top-left
         }
 
         private static void AppendSpectrum(StringBuilder sb, string indent, Spectrum spectrum, int rows,
@@ -284,11 +302,6 @@ namespace Synth
             }
         }
 
-        private static void AppendHint(StringBuilder sb, string key, string label)
-        {
-            sb.Append(Fg(20, 20, 30)).Append($"{Esc}48;2;120;200;255m").Append(' ').Append(key).Append(' ')
-              .Append($"{Esc}0m").Append(Fg(150, 150, 170)).Append(' ').Append(label).Append("  ");
-        }
 
         private static void AppendLine(StringBuilder sb, string pad, string content)
         {
@@ -299,31 +312,15 @@ namespace Synth
         // reset colour, erase the rest of the line, go to next line
         private static void EndLine(StringBuilder sb) => sb.Append($"{Esc}0m{Esc}K\r\n");
 
-        private static string Fg(int r, int g, int b) => $"{Esc}38;2;{r};{g};{b}m";
+        private static string Fg(int r, int g, int b) => Ui.Fg((r, g, b));
+        private static string Fg((int R, int G, int B) c) => Ui.Fg(c);
 
-        private static (int, int, int) HsvToRgb(double hue, double saturation, double value)
-        {
-            hue = ((hue % 360) + 360) % 360;
-            double c = value * saturation;
-            double x = c * (1 - Math.Abs(hue / 60 % 2 - 1));
-            double m = value - c;
-            (double r, double g, double b) = hue switch
-            {
-                < 60 => (c, x, 0.0),
-                < 120 => (x, c, 0.0),
-                < 180 => (0.0, c, x),
-                < 240 => (0.0, x, c),
-                < 300 => (x, 0.0, c),
-                _ => (c, 0.0, x)
-            };
-            return ((int)((r + m) * 255), (int)((g + m) * 255), (int)((b + m) * 255));
-        }
+        private static (int, int, int) HsvToRgb(double hue, double saturation, double value) =>
+            Ui.Hsv(hue, saturation, value);
 
-        private static string Truncate(string text, int max) =>
-            text.Length <= max ? text : text[..Math.Max(0, max - 3)] + "...";
+        private static string Truncate(string text, int max) => Ui.Truncate(text, max);
 
-        private static string FormatTime(double seconds) =>
-            TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"mm\:ss");
+        private static string FormatTime(double seconds) => Ui.FormatTime(seconds);
 
         // ----------------------------
         // PLAIN FALLBACK SCREEN

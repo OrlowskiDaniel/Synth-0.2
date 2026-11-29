@@ -16,17 +16,35 @@ folder and contains the supported files beneath it.
 
 ## Keyboard controls
 
-The main menu opens **All songs** or **Playlists**; press `0` or `Esc` to exit.
-In either list, `W`/`Up` and `S`/`Down` move the highlighted selection, `A`/`Left`
-and `D`/`Right` move by one page, `Enter` selects, and `Esc` goes back. Each
-page shows up to 18 items. Press `\` to enter a search; type a title or artist
-(or playlist name), press `Enter` to apply, or `Esc` to cancel the search.
+The main menu opens **All songs**, **Playlists** or (while a song is loaded)
+**Now playing**; use the arrows + `Enter` or the number keys, and `0` or `Esc`
+to exit. In any list, `W`/`Up` and `S`/`Down` move the highlighted selection,
+`A`/`Left` and `D`/`Right` move by one page, `Home`/`End` jump to the first/last
+item, `Enter` selects, and `Esc` goes back. Press `\` (or `/`) to search: the
+list filters live while you type, `Enter` keeps the filter, `Esc` cancels it.
+While a filter is active, the first `Esc` clears it. `Tab` jumps to the
+now-playing screen from any list.
 
 In All Songs, press `I` on a highlighted song to add it to a playlist. In the
 Playlists list, press `C` to create a playlist and `Delete` to remove the
 highlighted playlist. In a playlist, `Enter` plays a song, `I` adds a song, and
-`Delete` removes the highlighted song. The now-playing screen uses `P` to
-pause, `R` to resume, `S` to stop, `N` for next, and `Esc` to return.
+`Delete` removes the highlighted song. The now-playing screen uses `Space` to
+play/pause, `P` to pause, `R` to resume, `S` to stop, `N` for next, `V` to
+switch the visualizer (smooth / blocks / off), and `Esc` to return.
+
+## Visual effects
+
+On Windows 10/11 (cmd or Windows Terminal) Synth turns on ANSI escape-code
+support and draws coloured, flicker-free screens: gradient headers, a
+highlighted selection bar, live search highlighting, pop-up dialogs, a mini
+player at the bottom of every menu, and an animated spectrum visualizer that
+follows the loudness of the default audio device. The menus resize with the
+window.
+
+If escape codes can't be enabled (older Windows, output redirected to a file)
+Synth automatically falls back to plain text menus. Set the environment
+variable `SYNTH_NO_FX=1` to force the plain mode. If the smooth spectrum bars
+show up as boxes in your console font, press `V` for the `blocks` style.
 
 ---
 
