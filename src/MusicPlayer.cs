@@ -56,14 +56,21 @@ namespace Synth
             IsPaused = false;
         }
 
-        // returns a formatted string like "00:01:23 / 00:03:45"
+        // current playback position in seconds
+        public double GetPosition()
+        {
+            if (CurrentSong == null) return 0;
+            return _wmp.controls.currentPosition;
+        }
+
+        // returns a formatted string like "01:23 / 03:45" (hours only for long tracks)
         public string GetTimeDisplay()
         {
             if (CurrentSong == null) return "";
 
             double current = _wmp.controls.currentPosition;
-            string currentStr = TimeSpan.FromSeconds(current).ToString(@"hh\:mm\:ss");
-            string totalStr = TimeSpan.FromSeconds(CurrentSong.Duration).ToString(@"hh\:mm\:ss");
+            string currentStr = TimeFormat.Format(current, CurrentSong.Duration);
+            string totalStr = TimeFormat.Format(CurrentSong.Duration);
 
             return $"{currentStr} / {totalStr}";
         }

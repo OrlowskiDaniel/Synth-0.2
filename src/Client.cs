@@ -30,6 +30,11 @@ namespace Synth
 
         private const int ItemsPerPage = 18;
 
+        // play queue: by default All songs, or the list a song was started from (see PlayFrom)
+        private Func<IReadOnlyList<Song>> _queueSource;
+        private int _queueIndex = -1;
+        public string QueueName { get; private set; } = "All songs";
+
         // Client receives its data via constructor
         public Client(List<User> users, List<Album> albums, List<Song> songs)
         {
@@ -39,6 +44,7 @@ namespace Synth
             ActiveUser = users.Find(user => user is SuperUser) as SuperUser
                 ?? throw new InvalidOperationException("A playlist owner is required.");
             _musicPlayer = new MusicPlayer();
+            _queueSource = () => AllSongs;
         }
 
         // -------------------────
@@ -128,7 +134,7 @@ namespace Synth
         public void ShowAllSongs(int pageNumber = 1)
         {
             ShowPage(AllSongs, pageNumber, song =>
-                $"{song} ({TimeSpan.FromSeconds(song.Duration):hh\\:mm\\:ss})");
+                $"{song} ({TimeFormat.Format(song.Duration)})");
         }
 
         // select a song from AllSongs by 1-based index
@@ -173,7 +179,7 @@ namespace Synth
             if (album == null) return;
             Console.WriteLine($"\n── Songs in \"{album.Title}\" ──");
             ShowPage(album.Songs, pageNumber, song =>
-                $"{song} ({TimeSpan.FromSeconds(song.Duration):hh\\:mm\\:ss})");
+                $"{song} ({TimeFormat.Format(song.Duration)})");
         }
 
         // select a song from inside an album by 1-based index
@@ -202,6 +208,14 @@ namespace Synth
                 Console.WriteLine("[Error] No song selected.");
                 return;
             }
+            // a song that isn't part of the current queue starts the "All songs" queue again
+            if (IndexOf(_queueSource(), song) < 0)
+            {
+                QueueName = "All songs";
+                _queueSource = () => AllSongs;
+                _queueIndex = IndexOf(AllSongs, song);
+            }
+
             _musicPlayer.Play(song);
             Playing = true;
         }
@@ -224,27 +238,86 @@ namespace Synth
             Playing = false;
         }
 
-        // skip to the next song in AllSongs
+        // -------------------────
+        // QUEUE  (where "Next" takes the following song from)
+        // -------------------────
+
+        // play a song as part of a list (all songs, a playlist, ...); Next then follows that list.
+        // "source" is a function so changes to the playlist while it plays are picked up.
+        public void PlayFrom(string queueName, Func<IReadOnlyList<Song>> source, Song song)
+        {
+            QueueName = queueName;
+            _queueSource = source;
+            _queueIndex = IndexOf(source(), song);
+            CurrentlyPlaying = song;
+            Play();
+        }
+
+        // song that NextSong() would play, or null at the end of the queue
+        public Song? PeekNextSong()
+        {
+            IReadOnlyList<Song> queue = _queueSource();
+            int next = NextQueueIndex(queue);
+            return next >= 0 && next < queue.Count ? queue[next] : null;
+        }
+
+        // 1-based position of the current song in the queue and the queue length (Position 0 = not in it)
+        public (int Position, int Count) GetQueuePosition()
+        {
+            IReadOnlyList<Song> queue = _queueSource();
+            return (CurrentQueueIndex(queue) + 1, queue.Count);
+        }
+
+        // skip to the next song in the queue
         public void NextSong()
         {
-            if (_musicPlayer.CurrentSong == null) return;
-
-            int index = AllSongs.IndexOf(_musicPlayer.CurrentSong);
-            if (index < 0 || index >= AllSongs.Count - 1)
+            IReadOnlyList<Song> queue = _queueSource();
+            int next = NextQueueIndex(queue);
+            if (next < 0 || next >= queue.Count)
             {
                 Console.WriteLine("No next song.");
                 return;
             }
 
-            CurrentlyPlaying = AllSongs[index + 1];
+            _queueIndex = next;
+            CurrentlyPlaying = queue[next];
             Play();
+        }
+
+        private int CurrentQueueIndex(IReadOnlyList<Song> queue)
+        {
+            Song? current = _musicPlayer.CurrentSong;
+            if (current == null) return -1;
+            // remembered index first, so a song that is in a playlist twice doesn't loop
+            if (_queueIndex >= 0 && _queueIndex < queue.Count && queue[_queueIndex] == current)
+                return _queueIndex;
+            return IndexOf(queue, current);
+        }
+
+        private int NextQueueIndex(IReadOnlyList<Song> queue)
+        {
+            if (_musicPlayer.CurrentSong == null) return -1;
+            int current = CurrentQueueIndex(queue);
+            if (current >= 0) return current + 1;
+            // the playing song was removed from the playlist: the song that moved into its place is next
+            return _queueIndex >= 0 && _queueIndex < queue.Count ? _queueIndex : -1;
+        }
+
+        private static int IndexOf(IReadOnlyList<Song> list, Song song)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] == song) return i;
+            return -1;
         }
 
         public void SetShuffle(bool value) => Shuffle = value;
         public void SetRepeat(bool value) => Repeat = value;
 
-        // returns "00:01:23 / 00:03:45"
+        // returns "01:23 / 03:45" (or "0:01:23 / 1:03:45" for long tracks)
         public string GetCurrentSongTime() => _musicPlayer.GetTimeDisplay();
+
+        // current position in seconds (used by the progress bar)
+        public double GetCurrentSongPosition() => _musicPlayer.GetPosition();
 
         // lets the now-playing screen know the current song details
         public Song GetCurrentSong() => _musicPlayer.CurrentSong;

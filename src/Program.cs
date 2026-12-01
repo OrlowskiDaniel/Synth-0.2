@@ -3,13 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Threading;
 using Synth;
 
 internal class Program
 {
     // one Client for the whole app
-    static Client client;
+    static Client client = null!;
 
     private static void Main(string[] args)
     {
@@ -38,33 +37,174 @@ internal class Program
             return;
         }
 
+        Ui.Player = client;
+        Ui.BeginApp();
+        try
+        {
+            RunMainMenu();
+        }
+        finally
+        {
+            Ui.EndApp();
+        }
+        Console.WriteLine("\nGoodbye!");
+    }
+
+    // --------------
+    // MAIN MENU
+    // --------------
+
+    // Key = shortcut key, Run = null means "exit"
+    private sealed record MenuEntry(char Key, string Label, string Detail, Action? Run);
+
+    private static List<MenuEntry> BuildMainMenu()
+    {
+        var entries = new List<MenuEntry>
+        {
+            new('1', "All songs", $"{client.Songs.Count} tracks", HandleSongsMenu),
+            new('2', "Playlists", $"{client.Playlists.Count} playlists", HandlePlaylistMenu),
+        };
+
+        Song? current = client.GetCurrentSong();
+        if (current != null)
+            entries.Add(new('3', "Now playing", current.Title, () => NowPlayingScreen.Show(client)));
+
+        entries.Add(new('0', "Exit", "", null));
+        return entries;
+    }
+
+    private static void RunMainMenu()
+    {
+        int selected = 0;
         while (true)
         {
-            Console.Clear();
-            Console.WriteLine("Synth Music Player");
-            Console.WriteLine("------------------");
-            Console.WriteLine("[1] All songs");
-            Console.WriteLine("[2] Playlists");
-            Console.WriteLine("[0] or [Esc] Exit");
-            Console.Write("Choose: ");
+            List<MenuEntry> entries = BuildMainMenu();
+            selected = Math.Clamp(selected, 0, entries.Count - 1);
 
-            switch (Console.ReadKey(intercept: true).Key)
+            if (Ui.Fancy) DrawMainMenuFancy(entries, selected);
+            else DrawMainMenuPlain(entries);
+
+            ConsoleKeyInfo? maybeKey = Ui.ReadKey(Ui.RefreshMs);
+            if (maybeKey == null) continue;
+            ConsoleKeyInfo key = maybeKey.Value;
+
+            MenuEntry? chosen = null;
+            char c = char.ToLowerInvariant(key.KeyChar);
+
+            if (key.Key == ConsoleKey.Escape)
+                return;
+            if (key.Key == ConsoleKey.UpArrow || c == 'w')
+                selected = (selected - 1 + entries.Count) % entries.Count;
+            else if (key.Key == ConsoleKey.DownArrow || c == 's')
+                selected = (selected + 1) % entries.Count;
+            else if (key.Key == ConsoleKey.Enter)
+                chosen = entries[selected];
+            else if (key.Key == ConsoleKey.Tab && client.GetCurrentSong() != null)
+                NowPlayingScreen.Show(client);
+            else
+                chosen = entries.FirstOrDefault(e => e.Key == key.KeyChar);
+
+            if (chosen == null) continue;
+            if (chosen.Run == null) return; // exit
+            selected = entries.IndexOf(chosen);
+            chosen.Run();
+        }
+    }
+
+    private static readonly string[] Logo =
+    {
+        "███████ ██    ██ ███    ██ ████████ ██   ██",
+        "██       ██  ██  ████   ██    ██    ██   ██",
+        "███████   ████   ██ ██  ██    ██    ███████",
+        "     ██    ██    ██  ██ ██    ██    ██   ██",
+        "███████    ██    ██   ████    ██    ██   ██",
+    };
+
+    private static void DrawMainMenuFancy(List<MenuEntry> entries, int selected)
+    {
+        var f = new Frame(80);
+        int cw = f.ContentWidth;
+
+        var hints = new List<(string, string)> { ("↑↓", "Move"), ("Enter", "Open"), ("0-3", "Jump") };
+        if (client.GetCurrentSong() != null) hints.Add(("Tab", "Now playing"));
+        hints.Add(("Esc", "Exit"));
+        List<string> hintLines = Ui.LayoutHints(cw, hints);
+
+        // the big logo only when the window is large enough
+        bool roomy = f.Height >= 20 + entries.Count;
+        bool bigLogo = cw >= Logo[0].Length + 2 && roomy;
+
+        f.Blank(roomy ? 2 : 1);
+        if (bigLogo)
+        {
+            string logoPad = new string(' ', (cw - Logo[0].Length) / 2);
+            for (int row = 0; row < Logo.Length; row++)
             {
-                case ConsoleKey.D1:
-                case ConsoleKey.NumPad1:
-                    HandleSongsMenu();
-                    break;
-                case ConsoleKey.D2:
-                case ConsoleKey.NumPad2:
-                    HandlePlaylistMenu();
-                    break;
-                case ConsoleKey.D0:
-                case ConsoleKey.NumPad0:
-                case ConsoleKey.Escape:
-                    Console.WriteLine("\nGoodbye!");
-                    return;
+                f.Indent().Append(logoPad);
+                // diagonal gradient: shifts a little per row
+                for (int col = 0; col < Logo[row].Length; col++)
+                {
+                    char ch = Logo[row][col];
+                    if (ch != ' ')
+                        f.Append(Ui.Fg(Ui.Gradient((col + row * 2) / (double)(Logo[row].Length + 8))));
+                    f.Append(ch);
+                }
+                f.EndLine();
             }
         }
+        else
+        {
+            f.Indent().Append(Ui.Bold);
+            string title = "♫  S Y N T H";
+            f.Append(new string(' ', (cw - title.Length) / 2));
+            Ui.AppendGradient(f.Line, title);
+            f.EndLine();
+        }
+
+        f.Blank();
+        f.Indent().Append(Ui.Fg(Ui.Muted)).Append(Ui.Center("your music  ·  right in the terminal", cw));
+        f.EndLine();
+        f.Blank(roomy ? 2 : 1);
+
+        // ---- menu entries ----
+        int menuWidth = Math.Min(cw, 50);
+        string menuPad = new string(' ', (cw - menuWidth) / 2);
+        int labelWidth = 14;
+        int detailWidth = Math.Max(0, menuWidth - 2 - 3 - 2 - labelWidth - 2);
+
+        for (int i = 0; i < entries.Count; i++)
+        {
+            MenuEntry entry = entries[i];
+            bool isSelected = i == selected;
+            bool isExit = entry.Run == null;
+
+            f.Indent().Append(menuPad);
+            if (isSelected) f.Append(Ui.Bg(Ui.Selection));
+            f.Append(isSelected ? Ui.Fg(Ui.Accent) + Ui.Bold + "► " + Ui.NoBold : "  ");
+            f.Append(Ui.Fg(isSelected ? Ui.Accent : Ui.Faint)).Append($"[{entry.Key}]").Append("  ");
+            f.Append(Ui.Fg(isExit ? Ui.Bad : Ui.Text));
+            if (isSelected) f.Append(Ui.Bold);
+            f.Append(Ui.Fit(entry.Label, labelWidth)).Append(Ui.NoBold).Append("  ");
+            f.Append(Ui.Fg(Ui.Muted)).Append(Ui.Fit(entry.Detail, detailWidth, alignRight: true));
+            f.EndLine();
+            if (roomy && f.Height >= 28) f.Blank();
+        }
+
+        Ui.AppendFooter(f, hintLines, $"Logged in as {client.ActiveUser.Name}");
+        f.Present();
+    }
+
+    private static void DrawMainMenuPlain(List<MenuEntry> entries)
+    {
+        Console.Clear();
+        Console.WriteLine("Synth Music Player");
+        Console.WriteLine("------------------");
+        foreach (MenuEntry entry in entries)
+        {
+            string label = entry.Run == null ? "Exit  ([Esc] also exits)" : entry.Label;
+            Console.WriteLine($"[{entry.Key}] {label}");
+        }
+        Console.Write("Choose: ");
     }
 
     // --------------
@@ -73,244 +213,78 @@ internal class Program
 
     private static void HandleSongsMenu()
     {
-        BrowseItems(
+        BrowseList.Show(
             "All Songs",
             query => client.Songs.Where(song => MatchesSong(song, query)).ToList(),
-            song => $"{song.Title}  |  {string.Join(", ", song.Artists)}  |  {FormatDuration(song.Duration)}",
+            song => new[] { song.Title, string.Join(", ", song.Artists), FormatDuration(song.Duration) },
             song =>
             {
-                client.CurrentlyPlaying = song;
-                client.Play();
-                HandleNowPlayingScreen();
+                PlayAndShow(song, "All songs", () => client.Songs);
                 return false;
             },
-            (song, key) =>
+            selectLabel: "Play",
+            onAction: (song, key) =>
             {
                 if (key == ConsoleKey.I)
                     AddSongToPlaylist(song);
             },
-            "I add to playlist");
+            actionHints: new[] { ("I", "Add to playlist") },
+            emptyMessage: "No songs in the library.");
     }
 
-    private const int ItemsPerPage = 18;
-
-    private static void BrowseItems<T>(
-        string title,
-        Func<string, List<T>> getFilteredItems,
-        Func<T, string> getLabel,
-        Func<T, bool> onSelect,
-        Action<T, ConsoleKey>? onAction = null,
-        string actionHint = "",
-        Action<ConsoleKey>? onEmptyAction = null)
+    // plays the song as part of a list, so "Next" continues in that list
+    private static void PlayAndShow(Song song, string queueName, Func<IReadOnlyList<Song>> queue)
     {
-        string query = "";
-        int selectedIndex = 0;
-
-        while (true)
-        {
-            List<T> items = getFilteredItems(query);
-            if (selectedIndex >= items.Count)
-                selectedIndex = Math.Max(0, items.Count - 1);
-
-            int page = selectedIndex / ItemsPerPage;
-            int pageCount = Math.Max(1, (int)Math.Ceiling(items.Count / (double)ItemsPerPage));
-            Console.Clear();
-            Console.WriteLine($"-- {title} --");
-            Console.WriteLine(string.IsNullOrEmpty(query) ? "Search: (off)" : $"Search: {query}");
-            Console.WriteLine();
-
-            if (items.Count == 0)
-            {
-                Console.WriteLine(string.IsNullOrEmpty(query) ? "No items found." : "No matching items.");
-            }
-            else
-            {
-                int startIndex = page * ItemsPerPage;
-                int endIndex = Math.Min(startIndex + ItemsPerPage, items.Count);
-                for (int i = startIndex; i < endIndex; i++)
-                {
-                    string row = $"{i + 1,3}. {getLabel(items[i])}";
-                    if (i == selectedIndex)
-                    {
-                        Console.BackgroundColor = ConsoleColor.DarkCyan;
-                        Console.ForegroundColor = ConsoleColor.White;
-                        Console.WriteLine($"> {row}");
-                        Console.ResetColor();
-                    }
-                    else
-                    {
-                        Console.WriteLine($"  {row}");
-                    }
-                }
-            }
-
-            Console.WriteLine($"\nPage {page + 1} / {pageCount}  |  {items.Count} item(s)");
-            Console.WriteLine("W/Up: move up   S/Down: move down   A/Left: previous page   D/Right: next page");
-            Console.WriteLine("\\: search   Enter: select   Esc: back" + (string.IsNullOrEmpty(actionHint) ? "" : $"   {actionHint}"));
-
-            ConsoleKeyInfo key = Console.ReadKey(intercept: true);
-            if (key.Key == ConsoleKey.Escape)
-                return;
-
-            if (key.Key == ConsoleKey.UpArrow || char.ToLowerInvariant(key.KeyChar) == 'w')
-            {
-                selectedIndex = items.Count == 0 ? 0 : Math.Max(0, selectedIndex - 1);
-            }
-            else if (key.Key == ConsoleKey.DownArrow || char.ToLowerInvariant(key.KeyChar) == 's')
-            {
-                selectedIndex = items.Count == 0 ? 0 : Math.Min(items.Count - 1, selectedIndex + 1);
-            }
-            else if (key.Key == ConsoleKey.LeftArrow || char.ToLowerInvariant(key.KeyChar) == 'a')
-            {
-                selectedIndex = items.Count == 0 ? 0 : Math.Max(0, selectedIndex - ItemsPerPage);
-            }
-            else if (key.Key == ConsoleKey.RightArrow || char.ToLowerInvariant(key.KeyChar) == 'd')
-            {
-                selectedIndex = items.Count == 0 ? 0 : Math.Min(items.Count - 1, selectedIndex + ItemsPerPage);
-            }
-            else if (key.Key == ConsoleKey.Oem5 || key.KeyChar == '\\')
-            {
-                string? newQuery = ReadSearchQuery(query);
-                if (newQuery != null)
-                {
-                    query = newQuery;
-                    selectedIndex = 0;
-                }
-            }
-            else if (key.Key == ConsoleKey.Enter && items.Count > 0)
-            {
-                if (onSelect(items[selectedIndex]))
-                    return;
-            }
-            else if (items.Count > 0 && onAction != null)
-            {
-                onAction(items[selectedIndex], key.Key);
-            }
-            else if (items.Count == 0 && onEmptyAction != null)
-            {
-                onEmptyAction(key.Key);
-            }
-        }
-    }
-
-    private static string? ReadSearchQuery(string currentQuery)
-    {
-        string query = currentQuery;
-        Console.Clear();
-        Console.Write("Search (Enter applies, Esc cancels): ");
-        Console.Write(query);
-        while (true)
-        {
-            ConsoleKeyInfo key = Console.ReadKey(intercept: true);
-            if (key.Key == ConsoleKey.Escape)
-                return null;
-            if (key.Key == ConsoleKey.Enter)
-                return query;
-            if (key.Key == ConsoleKey.Backspace)
-            {
-                if (query.Length > 0)
-                {
-                    query = query[..^1];
-                    Console.Write("\b \b");
-                }
-            }
-            else if (!char.IsControl(key.KeyChar))
-            {
-                query += key.KeyChar;
-                Console.Write(key.KeyChar);
-            }
-        }
+        client.PlayFrom(queueName, queue, song);
+        NowPlayingScreen.Show(client);
     }
 
     private static bool MatchesSong(Song song, string query) =>
         string.IsNullOrEmpty(query) ||
         $"{song.Title} {string.Join(" ", song.Artists)}".Contains(query, StringComparison.OrdinalIgnoreCase);
 
-    private static string FormatDuration(double seconds) =>
-        TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"mm\:ss");
+    private static string FormatDuration(double seconds) => TimeFormat.Format(seconds);
+
+    private static string SongCount(Playlist playlist)
+    {
+        int count = playlist.ShowPlayables().Count;
+        return count == 1 ? "1 song" : $"{count} songs";
+    }
 
     private static void AddSongToPlaylist(Song song)
     {
-        BrowseItems(
-            $"Add {song.Title} to playlist",
+        if (client.Playlists.Count == 0)
+        {
+            Ui.Notify("You have no playlists yet - create one in Playlists (C).", error: true);
+            return;
+        }
+
+        BrowseList.Show(
+            $"Add \"{song.Title}\" to playlist",
             query => client.Playlists.Where(playlist => playlist.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList(),
-            playlist => $"{playlist.Title} ({playlist.ShowPlayables().Count} songs)",
+            playlist => new[] { playlist.Title, SongCount(playlist) },
             playlist =>
             {
                 playlist.Add(song);
+                Ui.Notify($"Added \"{song.Title}\" to {playlist.Title}");
                 return true;
-            });
+            },
+            selectLabel: "Add here");
     }
 
     private static void AddSongToPlaylist(Playlist playlist)
     {
-        BrowseItems(
+        BrowseList.Show(
             $"Add a song to {playlist.Title}",
             query => client.Songs.Where(song => MatchesSong(song, query)).ToList(),
-            song => $"{song.Title}  |  {FormatDuration(song.Duration)}",
+            song => new[] { song.Title, string.Join(", ", song.Artists), FormatDuration(song.Duration) },
             song =>
             {
                 playlist.Add(song);
+                Ui.Notify($"Added \"{song.Title}\" to {playlist.Title}");
                 return true;
-            });
-    }
-
-    // ----------------------------
-    // NOW PLAYING SCREEN
-    // ----------------------------
-
-    private static void HandleNowPlayingScreen()
-    {
-        while (true)
-        {
-            Console.Clear();
-
-            var song = client.GetCurrentSong();
-            if (song == null) return;
-
-            string status = client.IsPaused ? "[PAUSED]" : "[PLAYING]";
-
-            Console.WriteLine("── Now Playing ──────────────────────────────");
-            Console.WriteLine($"  Title  : {song.Title}");
-            Console.WriteLine($"  Artist : {string.Join(", ", song.Artists)}");
-            Console.WriteLine($"  Genre  : {song.SongGenre}");
-            Console.WriteLine($"  Status : {status}");
-            Console.WriteLine($"  Time   : {client.GetCurrentSongTime()}");
-            Console.WriteLine("─────────────────────────────────────────────");
-            Console.WriteLine("\n[P] Pause    [R] Resume    [S] Stop    [N] Next    [Esc] Back");
-            Console.Write("-> ");
-
-            // wait 5 seconds before refreshing the time display
-            int waited = 0;
-            while (!Console.KeyAvailable && waited < 100)
-            {
-                Thread.Sleep(50);
-                waited++;
-            }
-
-            if (!Console.KeyAvailable) continue; // redraw (time update)
-
-            ConsoleKeyInfo key = Console.ReadKey(intercept: true);
-
-            switch (char.ToLowerInvariant(key.KeyChar))
-            {
-                case 'p':
-                    client.Pause();
-                    break;
-                case 'r':
-                    client.Resume();
-                    break;
-                case 's':
-                    client.Stop();
-                    break;
-                case 'n':
-                    client.NextSong();
-                    break;
-            }
-
-            if (key.Key == ConsoleKey.Escape)
-                return;
-        }
+            },
+            selectLabel: "Add");
     }
 
     // ----------------------------
@@ -319,72 +293,84 @@ internal class Program
 
     private static void HandlePlaylistMenu()
     {
-        BrowseItems(
+        BrowseList.Show(
             "Playlists",
             query => client.Playlists.Where(playlist => playlist.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList(),
-            playlist => $"{playlist.Title} ({playlist.ShowPlayables().Count} songs)",
+            playlist => new[] { playlist.Title, SongCount(playlist) },
             playlist =>
             {
                 HandlePlaylistDetailMenu(playlist);
                 return false;
             },
-            (playlist, key) =>
+            selectLabel: "Open",
+            onAction: (playlist, key) =>
             {
                 if (key == ConsoleKey.C)
                     CreatePlaylist();
                 else if (key == ConsoleKey.Delete)
                     DeletePlaylist(playlist);
             },
-            "C create   Delete remove",
-            key =>
+            actionHints: new[] { ("C", "Create"), ("Del", "Delete") },
+            onEmptyAction: key =>
             {
                 if (key == ConsoleKey.C)
                     CreatePlaylist();
-            });
+            },
+            emptyMessage: "No playlists yet - press C to create one.");
     }
 
     private static void CreatePlaylist()
     {
-        Console.Clear();
-        Console.Write("New playlist name (leave blank to cancel): ");
-        string? title = Console.ReadLine();
-        if (!string.IsNullOrWhiteSpace(title))
-            client.CreatePlaylist(title.Trim());
+        string? title = Ui.Prompt("New playlist", "Name of the new playlist:");
+        if (string.IsNullOrWhiteSpace(title))
+            return;
+
+        client.CreatePlaylist(title.Trim());
+        Ui.Notify($"Created playlist \"{title.Trim()}\"");
     }
 
     private static void DeletePlaylist(Playlist playlist)
     {
-        Console.Clear();
-        Console.Write($"Delete '{playlist.Title}'? This cannot be undone. (Y/N): ");
-        if (Console.ReadKey(intercept: true).Key != ConsoleKey.Y)
+        if (!Ui.Confirm("Delete playlist", $"Delete \"{playlist.Title}\"? This cannot be undone.", "Delete"))
             return;
 
         int index = client.Playlists.ToList().IndexOf(playlist);
         if (index >= 0)
+        {
             client.RemovePlaylist(index + 1);
+            Ui.Notify($"Deleted playlist \"{playlist.Title}\"");
+        }
     }
 
     private static void HandlePlaylistDetailMenu(Playlist playlist)
     {
-        BrowseItems(
+        BrowseList.Show(
             playlist.Title,
             query => playlist.ShowPlayables().OfType<Song>()
                 .Where(song => MatchesSong(song, query)).ToList(),
-            song => $"{song.Title}  |  {FormatDuration(song.Duration)}",
+            song => new[] { song.Title, string.Join(", ", song.Artists), FormatDuration(song.Duration) },
             song =>
             {
-                client.CurrentlyPlaying = song;
-                client.Play();
-                HandleNowPlayingScreen();
+                PlayAndShow(song, playlist.Title, () => playlist.ShowPlayables().OfType<Song>().ToList());
                 return false;
             },
-            (song, key) =>
+            selectLabel: "Play",
+            onAction: (song, key) =>
             {
                 if (key == ConsoleKey.I)
                     AddSongToPlaylist(playlist);
                 else if (key == ConsoleKey.Delete)
+                {
                     playlist.Remove(song);
+                    Ui.Notify($"Removed \"{song.Title}\" from {playlist.Title}");
+                }
             },
-            "I add song   Delete remove");
+            actionHints: new[] { ("I", "Add song"), ("Del", "Remove") },
+            onEmptyAction: key =>
+            {
+                if (key == ConsoleKey.I)
+                    AddSongToPlaylist(playlist);
+            },
+            emptyMessage: "This playlist is empty - press I to add songs.");
     }
 }
